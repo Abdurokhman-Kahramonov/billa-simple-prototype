@@ -1,0 +1,7 @@
+services:
+  app-a:
+    cpus: 2
+    mem_limit: 4g
+  app-b:
+    cpus: 2
+    mem_limit: 4g

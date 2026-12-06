@@ -1,0 +1,10 @@
+services:
+  app-a:
+    cpuset: "0,1"
+    mem_limit: 2g
+  postgres:
+    cpuset: "0,1"
+    mem_limit: 1g
+  redis:
+    cpuset: "0,1"
+    mem_limit: 512m

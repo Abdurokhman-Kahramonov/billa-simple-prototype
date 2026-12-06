@@ -38,8 +38,10 @@ public class PlayerSession {
                 })
                 .thenRun(() -> scheduler.schedule(this::checkMatchFound, 30, TimeUnit.SECONDS))
                 .exceptionally(error -> {
-                    metrics.count("error:session-start");
-                    System.err.println(name + " failed to start: " + error);
+                    Throwable root = error;
+                    while (root.getCause() != null) root = root.getCause();
+                    metrics.count("error:session-start:" + root.getClass().getSimpleName());
+                    if (!Main.quiet) System.err.println(name + " failed to start: " + error);
                     listener.done.completeExceptionally(error);
                     return null;
                 });

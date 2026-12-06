@@ -23,7 +23,7 @@ public class Verdict {
         if(m.percentileMs("GENERATOR_LAG", 99) > GENERATOR_LAG_P99)
             notGenerated.add("generator lag p99 >= "+ GENERATOR_LAG_P99);
         if(m.countOf("error:pool-empty")>0)
-            notGenerated.add("account pool ran empty ("+m.countOf("error:pool-empty") + " times)");
+            failures.add("sessions piled up until the account pool ran empty (" + m.countOf("error:pool-empty") + " times): the server was too slow to finish them");
         // 2. Did the server miss a limit?
         if (m.percentileMs("REP_TO_ACK", 95) > REP_TO_ACK_P95_MS)
             failures.add("REP_TO_ACK p95 > " + REP_TO_ACK_P95_MS + " ms");
@@ -36,11 +36,16 @@ public class Verdict {
 
         m.countsStartingWith("timeout:").forEach((k, v) -> failures.add(k + " = " + v));
         m.countsStartingWith("error:").forEach((k, v) -> {
-            if (!k.equals("error:pool-empty")) failures.add(k + " = " + v);
+            if (!k.equals("error:pool-empty") && !k.contains("BindException")) failures.add(k + " = " + v);
         });
         m.countsStartingWith("http:").forEach((k, v) -> {
             if (k.matches(".*:5\\d\\d")) failures.add(k + " = " + v);
         });
+
+        if (m.countOf("error:session-start:BindException") > 0)
+            notGenerated.add("my machine ran out of local ports (BindException "
+                    + m.countOf("error:session-start:BindException") + " times)");
+
         if (s.totalDelta("game_matches_persist_failures_total") > 0)
             failures.add("matches failed to persist");
         if (s.totalDelta("game_ws_send_failures_total") > 0)

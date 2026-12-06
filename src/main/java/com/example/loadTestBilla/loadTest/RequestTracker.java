@@ -26,8 +26,21 @@ public class RequestTracker {
         int id = nextId.getAndIncrement();
         String json = "{\"type\":\"" + type + "\",\"matchId\":\"" + matchId + "\",\"id\":" + id + "}";
         pending.put(id, new Pending(type, startedAtNano , json));
-        ws.sendText(json, true);
+        try {
+            ws.sendText(json, true).whenComplete((w, e) -> {
+                if (e != null) {
+                    pending.remove(id);
+                    Throwable root = e;
+                    while (root.getCause() != null) root = root.getCause();
+                    metrics.count("harness:send-failed:" + root.getClass().getSimpleName());
+                }
+            });
+        } catch (RuntimeException e) {
+            pending.remove(id);
+            metrics.count("harness:send-failed:" + e.getClass().getSimpleName());
+        }
     }
+
     public void sendFrame(WebSocket ws, String type, String matchId) {
         sendFrame(ws, type, matchId, System.nanoTime());
     }
@@ -64,10 +77,13 @@ public class RequestTracker {
             Pending p = pending.remove(id);
             long took = System.nanoTime() - p.sentAtNanos();
             if (error != null) {
-                metrics.count("error:http:" + what);
+                Throwable root = error;
+                while (root.getCause() != null) root = root.getCause();
+                metrics.count("error:http:" + what + ":" + root.getClass().getSimpleName());
                 print(id, what, sentText, "FAILED after " + ms(took) + " ms: " + error.getMessage());
                 return;
             }
+
             metrics.record(signal, took);
             metrics.count("http:" + what + ":" + response.statusCode());
             print(id, what, sentText,
@@ -80,6 +96,7 @@ public class RequestTracker {
     }
 
     private void print(int id, String what, String sent, String received) {
+        if (Main.quiet) return;
         System.out.println(label + " #" + id + " " + what
                 + "\n   -> " + sent
                 + "\n   <- " + received

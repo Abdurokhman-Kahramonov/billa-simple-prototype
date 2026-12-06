@@ -35,10 +35,11 @@ public class Main {
     static final ConcurrentHashMap<String, Long> repAcceptedAt = new ConcurrentHashMap<>();
     static final ConcurrentHashMap<String, Long> opponentRepAt = new ConcurrentHashMap<>();
 
-
+    static String scenario = System.getProperty("load.scenario", "default");
     static volatile boolean measuring = true;
-    static int concurrency = Integer.getInteger("load.concurrency", 1300);
-    static int warmupSeconds = Integer.getInteger("load.warmup", 40);
+    static final boolean quiet = Boolean.getBoolean("load.quiet");
+    static int concurrency = Integer.getInteger("load.concurrency", 100);
+    static int warmupSeconds = Integer.getInteger("load.warmup", 90);
     static int steadySeconds = Integer.getInteger("load.steady", 60);
     static long seed = Long.getLong("load.seed", 42L);
     static Set<String> sessionList = ConcurrentHashMap.newKeySet();
@@ -69,7 +70,7 @@ public class Main {
         scheduler.scheduleAtFixedRate(scraper::scrapeOnce, 1, 1, TimeUnit.SECONDS);
 
 
-        int needed = 2 * concurrency;
+        int needed = 4 * concurrency;
         List<Account> accounts = loadAccounts();
         if(accounts.size() < needed || !tokenWorks(http, baseUrls.get(0), accounts.get(0).token())){
             System.out.println("Provisioning " + needed + " accounts...");
@@ -114,7 +115,7 @@ public class Main {
                 for(Account account : List.of(a1, a2)){
                     String name = "P-" + n + (account == a1 ? "-a" : "-b");
                     String baseUrl = baseUrls.get(serverPicker.nextInt(baseUrls.size()));
-                    System.out.println(name + " -> " + baseUrl);
+                    if (!quiet) System.out.println(name + " -> " + baseUrl);
                     PlayerSession session = PlayerSession.builder()
                             .http(http)
                             .baseUrl(baseUrl)
@@ -218,7 +219,9 @@ public class Main {
         long start = System.nanoTime();
         return http.newWebSocketBuilder()
                 .buildAsync(URI.create(wsUrl + "/ws?token=" + token), listener)
-                .whenComplete((ws, error) -> metrics.record("CONNECT", System.nanoTime() - start));
+                .whenComplete((ws, error) -> {
+                    if (error == null) metrics.record("CONNECT", System.nanoTime() - start);
+                });
     }
 
     private static CompletableFuture<JsonNode> send(HttpClient http, HttpRequest request,
@@ -235,7 +238,7 @@ public class Main {
         var original = System.out;
         System.setOut(new java.io.PrintStream(buffer, true, java.nio.charset.StandardCharsets.UTF_8));
         try {
-            System.out.println("# Load test: " + concurrency + " players");
+            System.out.println("# Load test: " + concurrency + " players" + " scenario=" + scenario);
             System.out.println("seed=" + seed + ", warmup=" + warmupSeconds + "s, steady=" + steadySeconds + "s");
             System.out.println("servers=" + baseUrls);
             System.out.println("Sessions started: " + sessionsStarted + ", HTTP unanswered=" + httpTracker.unanswered());
@@ -246,11 +249,10 @@ public class Main {
             System.setOut(original);
         }
         String text = buffer.toString(java.nio.charset.StandardCharsets.UTF_8);
-        Path file = Path.of("target/load/players-" + concurrency + ".md");
+        Path file = Path.of("results/" + scenario + "-players-" + concurrency + ".md");
         Files.createDirectories(file.getParent());
         Files.writeString(file, text);
         System.out.println(text);
         System.out.println("Report written to " + file);
     }
-
 }

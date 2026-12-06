@@ -31,6 +31,7 @@ public class Listener implements WebSocket.Listener {
     public final CompletableFuture<Void> connected = new CompletableFuture<>();
     private final AtomicInteger acceptedReps = new AtomicInteger();
     private final AtomicBoolean finished = new AtomicBoolean();
+    private final AtomicInteger resends = new AtomicInteger();
 
 
     public Listener(String label, Metrics metrics, ScheduledExecutorService scheduler, String baseUrl) {
@@ -90,8 +91,10 @@ public class Listener implements WebSocket.Listener {
         }
     }
     private void onRepRejected(WebSocket ws, JsonNode frame){
+        metrics.count("rep-rejected:" + frame.path("reason").asString());
         if(!"too-fast".equals(frame.path("reason").asString())) return;
         if(finished.get() || acceptedReps.get() >= targetReps) return;
+        if(resends.incrementAndGet() > 3) return;
         reps.add(scheduler.schedule(
                 () -> tracker.sendFrame(ws, "REP", matchId), 350, TimeUnit.MILLISECONDS));
     }
@@ -139,6 +142,7 @@ public class Listener implements WebSocket.Listener {
 
 
     private void log(JsonNode frame) {
+        if (Main.quiet) return;
         System.out.println(label + " <- " + frame + "\n");
     }
     private void onMatchFinished(JsonNode frame){
